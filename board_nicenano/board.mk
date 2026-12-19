@@ -1,0 +1,6 @@
+MCU_VARIANT = nrf52840
+CFLAGS += -DNRF52840_XXAA
+UF2_FAMILY_ID = 0xADA52840
+# App at 0x1000 (no SoftDevice), same layout as the nRF Sniffer UF2
+LD_FILE = $(BOARD_PATH)/$(BOARD).ld
+CFLAGS += -DBOARD_NICENANO
