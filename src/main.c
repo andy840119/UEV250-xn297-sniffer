@@ -300,6 +300,31 @@ static uint8_t  pad_key, pad_id[7];
 static uint32_t pad_last_ms;
 #define PAD_RELEASE_MS 500
 
+// Key byte: low 6 bits = key, top 2 bits = press state
+//   00 = short press, 40 = long press detected, C0 = long press held
+static const char *pad_key_name(uint8_t code) {
+  switch (code & 0x3F) {
+    case 0x00: return "ON";
+    case 0x01: return "OFF";
+    case 0x05: return "NIGHT";
+    case 0x06: return "UP";
+    case 0x07: return "LEFT";
+    case 0x08: return "DOWN";
+    case 0x09: return "RIGHT";
+    case 0x0D: return "CENTER";
+    default:   return "?";
+  }
+}
+
+static const char *pad_press_name(uint8_t code) {
+  switch (code & 0xC0) {
+    case 0x00: return "short";
+    case 0x40: return "long";
+    case 0xC0: return "hold";
+    default:   return "0x80?";
+  }
+}
+
 static bool pad_packet(const xn297_packet_t *p, int8_t rssi) {
   if (p->payload_len != 10) return false;
   uint8_t sum = 0;
@@ -311,7 +336,7 @@ static bool pad_packet(const xn297_packet_t *p, int8_t rssi) {
   pad_key = p->payload[7];
   memcpy(pad_id, p->payload, 7);
   if (changed && !quiet) {
-    outf("KEY %02X   (id", pad_key);
+    outf("KEY %02X  %-6s %-5s (id", pad_key, pad_key_name(pad_key), pad_press_name(pad_key));
     for (int i = 0; i < 7; i++) outf(" %02X", pad_id[i]);
     outf(", seq %02X, ch %u, rssi %d)\r\n", p->payload[8], cur_ch, rssi);
   }
