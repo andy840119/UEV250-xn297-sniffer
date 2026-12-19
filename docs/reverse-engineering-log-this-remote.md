@@ -1,6 +1,6 @@
 # 研究過程紀錄（2026-12-19）
 
-這份文件記錄從「完全不知道遙控器用什麼協定」到「能解碼並重送」的過程，包括走錯的路。每一版程式碼改了什麼，請看 [CHANGELOG.md](../CHANGELOG.md)。協定的結論整理在 [protocol.md](protocol.md)。
+這份文件按時間順序記錄這支遙控器從「完全不知道用什麼協定」到「能解碼並重送」的過程，包括走錯的路和實際數據。內容假設你已經懂基本概念；如果不知道為什麼 nRF52840 收得到、為什麼要縮小範圍，請先看 [beginner-guide-sniff-2.4g-remote-with-nrf52840.md](beginner-guide-sniff-2.4g-remote-with-nrf52840.md)。每一版程式碼改了什麼，請看 [CHANGELOG.md](../CHANGELOG.md)。協定的結論整理在 [light-remote-protocol-spec.md](light-remote-protocol-spec.md)。
 
 ## 1. 認晶片
 

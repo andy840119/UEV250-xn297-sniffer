@@ -2,10 +2,11 @@
 
 用一塊 nRF52840 板子（nice!nano 或 nRF52840 Dongle）去**學習**一支 2.4G 燈具遙控器（磐啟微 PAN125 / XN297 協定）、**即時顯示**按下的按鍵，並且**模仿遙控器發送**同樣的指令。
 
-- 協定細節：[docs/protocol.md](docs/protocol.md)
-- 研究過程：[docs/research-log.md](docs/research-log.md)
-- 配對原理、和紅外線遙控的差異：[docs/pairing.md](docs/pairing.md)
-- 分析其他遙控器的流程：[docs/advanced.md](docs/advanced.md)
+- 新手教學，nRF52840 怎麼對上 2.4G 遙控器並抓到資料：[docs/beginner-guide-sniff-2.4g-remote-with-nrf52840.md](docs/beginner-guide-sniff-2.4g-remote-with-nrf52840.md)
+- 協定細節：[docs/light-remote-protocol-spec.md](docs/light-remote-protocol-spec.md)
+- 研究過程紀錄（給已經懂協定、想看實際數據的人）：[docs/reverse-engineering-log-this-remote.md](docs/reverse-engineering-log-this-remote.md)
+- 配對原理、和紅外線遙控的差異：[docs/explain-2.4g-pairing-and-ir-differences.md](docs/explain-2.4g-pairing-and-ir-differences.md)
+- 分析其他遙控器的流程：[docs/analyze-other-2.4g-remotes-and-verify-send.md](docs/analyze-other-2.4g-remotes-and-verify-send.md)
 - 每版修改紀錄：[CHANGELOG.md](CHANGELOG.md)
 
 > 目前只用一支遙控器測試過。解碼已經實機驗證；發送（`send`）的編碼和實際擷取到的封包逐 byte 一致，但燈泡是否接受還沒測試過。
@@ -113,7 +114,7 @@ profile CCCCCCCCCC 424B7200074E00 S 2-5,8,11,...
 
 ### 收訊與分析（進階）
 
-分析流程見 [docs/advanced.md](docs/advanced.md)。
+分析流程見 [docs/analyze-other-2.4g-remotes-and-verify-send.md](docs/analyze-other-2.4g-remotes-and-verify-send.md)。
 
 | 指令 | 作用 |
 |---|---|

@@ -98,8 +98,16 @@ v1~v7 是在建 git repo 之前做的，當時沒有逐版保存原始碼，所�
 
 **做法**：
 - README 加上完整指令表（常用 / 進階），使用者不用先接遙控器就知道有哪些指令。
-- 新增 `docs/pairing.md`：配對原理、重新配對會不會改變遙控器送出的資料、安全性、和紅外線遙控的差異。
+- 新增 `docs/explain-2.4g-pairing-and-ir-differences.md`：配對原理、重新配對會不會改變遙控器送出的資料、安全性、和紅外線遙控的差異。
 - 打 tag `v1.0.0`，release 附上 nice!nano 的 uf2 / bin / hex，以及 Dongle 的 hex / bin / DFU zip。韌體內容和 v9 相同。
+
+## v1.0.1：文件（2026-12-19）
+
+**原因**：研究紀錄是寫給已經懂協定的人看的，新手看不懂為什麼 nRF52840 收得到、為什麼要縮小範圍、怎麼找線索。另外 docs 的檔名看不出內容。
+
+**做法**：
+- 新增 `docs/beginner-guide-sniff-2.4g-remote-with-nrf52840.md`：接收器要對上哪些參數、為什麼 nRF52840 能收別家晶片、查晶片 → 能量掃描找頻道 → 濾雜訊 → 用 0101 硬抓原始資料 → 讀 bit 樣式 → 用 CRC 確認並解讀 payload。
+- docs 改名：`protocol.md` → `light-remote-protocol-spec.md`、`research-log.md` → `reverse-engineering-log-this-remote.md`、`pairing.md` → `explain-2.4g-pairing-and-ir-differences.md`、`advanced.md` → `analyze-other-2.4g-remotes-and-verify-send.md`，並更新所有連結。韌體沒有變。
 
 ---
 

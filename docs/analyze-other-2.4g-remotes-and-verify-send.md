@@ -6,7 +6,7 @@
 
 ## 分析一支未知的 2.4G 遙控器
 
-這也是當初分析這支遙控器的流程，詳細經過見 [research-log.md](research-log.md)。
+這也是當初分析這支遙控器的流程，詳細經過見 [reverse-engineering-log-this-remote.md](reverse-engineering-log-this-remote.md)。
 
 1. **確認在哪裡發射**：`rssi`，比較按鍵和不按鍵時的強度圖，找出多出來的頻道。
 2. **固定頻道、過濾雜訊**：`ch N`、`minrssi -60`。
