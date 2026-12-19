@@ -75,7 +75,7 @@ KEY 46  UP     long  (...)
 KEY C6  UP     hold  (...)
 ```
 
-`short` 短按、`long` 剛判定為長按、`hold` 長按持續中。因為遙控器會跳頻，板子只在一個頻道上收，所以偶爾漏掉一次短按是正常的。
+`short` 短按、`long` 剛判定為長按、`hold` 長按持續中。遙控器會把同一包在很多頻道上輪流送，而板子只在一個頻道上收，所以偶爾漏掉一次短按是正常的（原理見[新手教學](docs/beginner-guide-sniff-2.4g-remote-with-nrf52840.md)）。
 
 ### 3. 發送：`send`
 
@@ -118,7 +118,7 @@ profile CCCCCCCCCC 424B7200074E00 S 2-5,8,11,...
 
 | 指令 | 作用 |
 |---|---|
-| `scan` | 自動跳頻掃描 ch 0~84（`os off` 時會 1M / 2M 交替） |
+| `scan` | 自動換頻道掃描 ch 0~84（`os off` 時會 1M / 2M 交替） |
 | `ch <n>` | 固定在頻道 n（2400 + n MHz） |
 | `rate 1` / `rate 2` | 1M / 2M（會自動關閉 `os`） |
 | `os on` / `off` | 2M 超取樣解 1M XN297（預設 on，這支遙控器必須開著） |
