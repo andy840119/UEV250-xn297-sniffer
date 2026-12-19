@@ -13,7 +13,8 @@
 | `xn297_sniffer_nicenano.uf2` | **nice!nano 用**，拖進 UF2 磁碟機即可 |
 | `xn297_sniffer_dfu.zip` | Dongle 內建 bootloader 用的 DFU 包（nrfutil） |
 | `xn297_sniffer.hex` | 給 nRF Connect for Desktop「Programmer」用 |
-| `xn297_sniffer_source.zip` | 原始碼（TinyUSB 範例格式，放到 `tinyusb/examples/device/` 底下 `make BOARD=nrf52840dongle`；nice!nano 的板子設定在 `board_nicenano/`，複製到 `tinyusb/hw/bsp/nrf/boards/nicenano/` 後 `make BOARD=nicenano all uf2`） |
+| `CHANGELOG.md` | 每一版改了什麼、為什麼改 |
+| `xn297_sniffer_source.zip` | 原始碼，含 git 歷史（解壓後 `git log` 可以看）。（TinyUSB 範例格式，放到 `tinyusb/examples/device/` 底下 `make BOARD=nrf52840dongle`；nice!nano 的板子設定在 `board_nicenano/`，複製到 `tinyusb/hw/bsp/nrf/boards/nicenano/` 後 `make BOARD=nicenano all uf2`） |
 
 ## 燒錄到 nice!nano（UF2 拖曳）
 
