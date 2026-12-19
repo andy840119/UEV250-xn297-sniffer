@@ -118,7 +118,7 @@ v1~v7 是在建 git repo 之前做的，當時沒有逐版保存原始碼，所�
 ```
 git clone https://github.com/hathach/tinyusb
 cd tinyusb && python tools/get_deps.py nrf
-git clone https://github.com/andy840119/xn297-sniffer examples/device/xn297_sniffer
+git clone https://github.com/andy840119/UEV250-xn297-sniffer examples/device/xn297_sniffer
 cp -r examples/device/xn297_sniffer/board_nicenano hw/bsp/nrf/boards/nicenano
 cd examples/device/xn297_sniffer
 make BOARD=nicenano all uf2          # nice!nano → _build/nicenano/xn297_sniffer.uf2

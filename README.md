@@ -18,7 +18,7 @@
 
 ## 安裝韌體
 
-到 [Releases](https://github.com/andy840119/xn297-sniffer/releases/latest) 下載編好的檔案（repo 裡的 [`firmware/`](firmware/) 資料夾也有同樣的檔案），或依下方「自己編譯」自己產生。
+到 [Releases](https://github.com/andy840119/UEV250-xn297-sniffer/releases/latest) 下載編好的檔案（repo 裡的 [`firmware/`](firmware/) 資料夾也有同樣的檔案），或依下方「自己編譯」自己產生。
 
 | 檔案 | 用途 |
 |---|---|
@@ -142,7 +142,7 @@ profile CCCCCCCCCC 424B7200074E00 S 2-5,8,11,...
 ```
 git clone https://github.com/hathach/tinyusb
 cd tinyusb && python tools/get_deps.py nrf
-git clone https://github.com/andy840119/xn297-sniffer examples/device/xn297_sniffer
+git clone https://github.com/andy840119/UEV250-xn297-sniffer examples/device/xn297_sniffer
 cp -r examples/device/xn297_sniffer/board_nicenano hw/bsp/nrf/boards/nicenano
 cd examples/device/xn297_sniffer
 make BOARD=nicenano all uf2        # → _build/nicenano/xn297_sniffer.uf2
