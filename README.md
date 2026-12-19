@@ -4,7 +4,8 @@
 
 - 協定細節：[docs/protocol.md](docs/protocol.md)
 - 研究過程：[docs/research-log.md](docs/research-log.md)
-- 進階指令與分析其他遙控器：[docs/advanced.md](docs/advanced.md)
+- 配對原理、和紅外線遙控的差異：[docs/pairing.md](docs/pairing.md)
+- 分析其他遙控器的流程：[docs/advanced.md](docs/advanced.md)
 - 每版修改紀錄：[CHANGELOG.md](CHANGELOG.md)
 
 > 目前只用一支遙控器測試過。解碼已經實機驗證；發送（`send`）的編碼和實際擷取到的封包逐 byte 一致，但燈泡是否接受還沒測試過。
@@ -16,7 +17,15 @@
 
 ## 安裝韌體
 
-編好的檔案放在 [`firmware/`](firmware/) 資料夾，也可以依下方「自己編譯」自己產生。
+到 [Releases](https://github.com/andy840119/xn297-sniffer/releases/latest) 下載編好的檔案（repo 裡的 [`firmware/`](firmware/) 資料夾也有同樣的檔案），或依下方「自己編譯」自己產生。
+
+| 檔案 | 用途 |
+|---|---|
+| `xn297_sniffer_nicenano.uf2` | nice!nano：拖進 UF2 磁碟機 |
+| `xn297_sniffer_nicenano.bin` / `.hex` | nice!nano：用 SWD 燒錄器燒（起始位址 0x1000，需保留 MBR） |
+| `xn297_sniffer.hex` | Dongle：nRF Connect Programmer |
+| `xn297_sniffer_dfu.zip` | Dongle：nrfutil DFU |
+| `xn297_sniffer_dongle.bin` | Dongle 的原始 binary（起始位址 0x1000） |
 
 ### nice!nano（UF2 拖曳）
 
@@ -35,7 +44,7 @@
 
 ## 使用：四個步驟
 
-用終端機打開 **XN297 Sniffer** 的 COM port（鮑率任意，但不要用 1200）。連上後會印出步驟說明。
+用終端機打開 **XN297 Sniffer** 的 COM port（鮑率任意，但不要用 1200）。連上後會印出步驟說明。全部指令見下方[所有指令](#所有指令)。
 
 ### 1. 學習遙控器：`learn`
 
@@ -85,6 +94,45 @@ profile CCCCCCCCCC 424B7200074E00 S 2-5,8,11,...
 ```
 
 這一行就是「這支遙控器和別支不同的部分」：位址、ID、頻道。之後直接把整行貼回終端機就能載入，不用重新 learn。韌體開機時預設載入開發時那支遙控器的位址和 ID（頻道清單為空）。
+
+## 所有指令
+
+指令名稱和按鍵名稱不分大小寫（`on` / `off` 這類參數請用小寫），輸入後按 Enter。開機或連上終端機時也會印出簡短說明。
+
+### 常用
+
+| 指令 | 作用 |
+|---|---|
+| `help` 或 `?` | 印出指令說明 |
+| `learn` | 引導式學習：按住遙控器任一鍵，掃描 ch 0~100（每頻道 100 ms、掃 2 輪），記錄位址、ID、頻道 |
+| `send <key> [short\|long [ms]]` | 用目前的 profile 發送。key：`ON` `OFF` `NIGHT` `UP` `DOWN` `LEFT` `RIGHT` `CENTER`，或 hex 碼（`0D`）。不寫按法 = 短按；`long` 預設 1500 ms，最長 10000 |
+| `export` | 印出目前的 profile 一行 |
+| `profile <addr> <id> [S\|N] [頻道]` | 載入 profile，例如 `profile CCCCCCCCCC 424B7200074E00 S 0-50,75-77` |
+| `status` | 目前設定 |
+| `bootloader` | （nice!nano）重開進 UF2 磁碟機 |
+
+### 收訊與分析（進階）
+
+分析流程見 [docs/advanced.md](docs/advanced.md)。
+
+| 指令 | 作用 |
+|---|---|
+| `scan` | 自動跳頻掃描 ch 0~84（`os off` 時會 1M / 2M 交替） |
+| `ch <n>` | 固定在頻道 n（2400 + n MHz） |
+| `rate 1` / `rate 2` | 1M / 2M（會自動關閉 `os`） |
+| `os on` / `off` | 2M 超取樣解 1M XN297（預設 on，這支遙控器必須開著） |
+| `pad on` / `off` | 按鍵檢視：只在按鍵碼改變時印 `KEY` 行（預設 on）。off 會印完整解碼封包 |
+| `dedup on` / `off` | 完整封包模式下，只在 payload 改變時才印 |
+| `alen 3`/`4`/`5` | XN297 位址長度（預設 5） |
+| `raw on` / `off` | 連 CRC 不對的原始資料也印出 |
+| `rawlen <32-255>` | 同步字之後擷取幾個 byte |
+| `syncword XXXXXX` | 自訂 3 byte 同步字，只印原始資料（不加參數 = 回到 `710F55`） |
+| `sync 0`~`3` | 1M 直收時，同步字的位元 / 位元組順序變體 |
+| `minrssi <dBm>` | 忽略比這個弱的封包（濾雜訊） |
+| `rssi` | 能量掃描：每 2 秒印一行 2400~2500 MHz 的強度圖 |
+| `stats` / `clear` | 頻道與位址統計 / 清除 |
+| `quiet on` / `off` | 不印封包，只統計 |
+| `dwell <ms>` | 掃描時每個頻道停多久 |
 
 ## 自己編譯
 
