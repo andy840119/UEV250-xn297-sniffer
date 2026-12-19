@@ -21,3 +21,9 @@ typedef struct {
 // addr_len: expected address length (3..5); enhanced packets auto-correct it.
 // Returns true when a valid XN297 CRC is found.
 bool xn297_decode(const uint8_t raw[XN297_RAW_LEN], uint8_t addr_len, xn297_packet_t *out);
+
+// Build the on-air bytes that follow the 71 0F 55 sync word for a normal
+// (non-enhanced) XN297 packet: address, payload, CRC16.
+// Returns the number of bytes written to out (addr_len + len + 2).
+int xn297_encode(const uint8_t *addr, uint8_t addr_len, const uint8_t *payload, uint8_t len,
+                 bool scrambled, uint8_t *out);

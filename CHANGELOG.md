@@ -79,6 +79,19 @@ v1~v7 是在建 git repo 之前做的，當時沒有逐版保存原始碼，所�
 
 **做法**：`pad` 檢視直接印出按鍵名稱和按法，例如 `KEY C6  UP     hold`。README 加上對照表。
 
+## v9：學習、重送、匯出（專案改為專注在這支燈具遙控器）
+
+**原因**：使用者決定這個專案專注在這支遙控器的協定上，並希望其他人拿到工具時能照四個步驟使用：學習遙控器 → 測試 → 用 nRF52840 發送相同指令給燈泡 → 匯出不同遙控器之間有差異的部分。
+
+**做法**：
+- `learn`：引導使用者按住遙控器按鍵，掃描 ch 0~100（每頻道 100 ms、2 輪），自動記錄位址、payload 前 7 byte 的 ID、有收到封包的頻道。結束後停在收到最多封包的頻道。
+- profile：位址 + ID + 擾碼與否 + 頻道清單。`export` 印成一行，`profile ...` 可以載入。開機預設是開發時那支遙控器的位址和 ID。
+- `send <key> [short|long [ms]]`：新增 XN297 編碼器（`xn297_encode`），已和實際擷取的封包逐 byte 比對一致。發送時用 1M、位址 `55 55 55` 當長前導碼，payload 放 `55 55 71 0F 55` 加編碼後的封包；每個流水號在所有頻道上輪流送 90 ms。短按送 2 個流水號；長按先送 10 個 `0x40`，之後送 `0xC0` 直到指定時間結束。TX 功率 +8 dBm。
+- 開機說明改成四步驟引導。
+- 文件重整：README 只講用法，研究內容移到 `docs/`（protocol、research-log、advanced），編好的韌體放在 `firmware/`。
+
+**尚未驗證**：燈泡是否接受 `send` 送出的封包（例如需不需要遙控器那段長載波、會不會檢查流水號）。
+
 ---
 
 ## 建置方式
@@ -88,7 +101,7 @@ v1~v7 是在建 git repo 之前做的，當時沒有逐版保存原始碼，所�
 ```
 git clone https://github.com/hathach/tinyusb
 cd tinyusb && python tools/get_deps.py nrf
-cp -r <本 repo> examples/device/xn297_sniffer
+git clone https://github.com/andy840119/xn297-sniffer examples/device/xn297_sniffer
 cp -r examples/device/xn297_sniffer/board_nicenano hw/bsp/nrf/boards/nicenano
 cd examples/device/xn297_sniffer
 make BOARD=nicenano all uf2          # nice!nano → _build/nicenano/xn297_sniffer.uf2

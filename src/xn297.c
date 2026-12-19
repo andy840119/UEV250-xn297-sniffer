@@ -131,3 +131,21 @@ bool xn297_decode(const uint8_t raw[XN297_RAW_LEN], uint8_t addr_len, xn297_pack
 
   return false;
 }
+
+int xn297_encode(const uint8_t *addr, uint8_t addr_len, const uint8_t *payload, uint8_t len,
+                 bool scrambled, uint8_t *out) {
+  uint32_t lfsr = scrambled ? SCRAMBLE_SEED : 0;
+  int n = 0;
+  crc = 0xFFFF;
+  for (uint8_t i = 0; i < addr_len + len; i++) {
+    uint8_t b = i < addr_len ? addr[addr_len - 1 - i] : bit_reverse(payload[i - addr_len]);
+    crc16_update(b, 8);
+    uint8_t s = (uint8_t) (lfsr >> 24);
+    lfsr = (lfsr << 8) | (uint32_t) ((uint8_t) (s ^ (lfsr >> 8))) << 4;
+    out[n++] = b ^ s;
+  }
+  uint16_t c = (uint16_t) (~crc ^ (lfsr >> 16));
+  out[n++] = (uint8_t) (c >> 8);
+  out[n++] = (uint8_t) c;
+  return n;
+}

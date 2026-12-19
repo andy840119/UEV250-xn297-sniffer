@@ -290,6 +290,8 @@ static bool os_decode(const uint8_t *raw, int len, xn297_packet_t *p) {
   return false;
 }
 
+static void remote_seen(const xn297_packet_t *p);
+
 // ---------------------------------------------------------------- PAN125 pad view
 // Payload layout seen on the user's pad (10 bytes):
 //   [0..6] fixed id, [7] key code, [8] sequence number, [9] sum of bytes 0..8.
@@ -331,6 +333,7 @@ static bool pad_packet(const xn297_packet_t *p, int8_t rssi) {
   for (int i = 0; i < 9; i++) sum = (uint8_t) (sum + p->payload[i]);
   if (sum != p->payload[9]) return false;
   pad_last_ms = tusb_time_millis_api();
+  remote_seen(p);
   bool changed = !pad_active || pad_key != p->payload[7] || memcmp(pad_id, p->payload, 7);
   pad_active = true;
   pad_key = p->payload[7];
@@ -348,6 +351,282 @@ static void pad_task(void) {
     pad_active = false;
     if (pad_view && !quiet) outf("KEY --   (released / no packets for %d ms)\r\n", PAD_RELEASE_MS);
   }
+}
+
+// ---------------------------------------------------------------- remote profile, learn, send, export
+// A profile is everything that can differ between two remotes of this kind:
+// XN297 address, the 7 fixed id bytes at the start of the payload, and the
+// channels the remote hops on. "learn" fills it, "export" prints it as one line,
+// "profile ..." loads such a line, "send" transmits with it.
+typedef struct {
+  bool     valid;
+  uint8_t  addr[5];
+  uint8_t  id[7];
+  bool     scrambled;
+  uint32_t ch_mask[4];
+} profile_t;
+// Default: the remote this tool was developed with (2026-12-19). Channels are left
+// empty, so "send" sprays ch 0-80 until "learn" records the real hop set.
+static profile_t prof = {
+  .valid = true,
+  .addr = { 0xCC, 0xCC, 0xCC, 0xCC, 0xCC },
+  .id = { 0x42, 0x4B, 0x72, 0x00, 0x07, 0x4E, 0x00 },
+  .scrambled = true,
+};
+static uint32_t  learn_hits[MAX_CH + 1];
+static uint8_t   last_seq;
+static bool      learning;
+static uint32_t  learn_start, learn_hop;
+static uint8_t   learn_sweeps;
+#define LEARN_DWELL_MS 100
+#define LEARN_SWEEPS   2
+
+static bool ch_in(const uint32_t *m, int c) { return (m[c / 32] >> (c % 32)) & 1u; }
+static void ch_set(uint32_t *m, int c) { m[c / 32] |= 1u << (c % 32); }
+static int  ch_count(const uint32_t *m) { int n = 0; for (int c = 0; c <= MAX_CH; c++) n += ch_in(m, c); return n; }
+
+static void print_ch_list(const uint32_t *m) {
+  bool first = true;
+  for (int c = 0; c <= MAX_CH; c++) {
+    if (!ch_in(m, c)) continue;
+    int e = c;
+    while (e + 1 <= MAX_CH && ch_in(m, e + 1)) e++;
+    if (e > c) outf("%s%d-%d", first ? "" : ",", c, e); else outf("%s%d", first ? "" : ",", c);
+    first = false; c = e;
+  }
+  if (first) outf("none");
+}
+
+static void remote_seen(const xn297_packet_t *p) {
+  last_seq = p->payload[8];
+  if (!learning) return;
+  learn_hits[cur_ch]++;
+  if (!ch_in(prof.ch_mask, cur_ch)) {
+    ch_set(prof.ch_mask, cur_ch);
+    outf("  + ch %u\r\n", cur_ch);
+  }
+  if (!prof.valid) {
+    prof.valid = true;
+    memcpy(prof.addr, p->addr, 5);
+    memcpy(prof.id, p->payload, 7);
+    prof.scrambled = p->scrambled;
+    outf("  remote found: addr %02X%02X%02X%02X%02X id %02X%02X%02X%02X%02X%02X%02X\r\n",
+         p->addr[0], p->addr[1], p->addr[2], p->addr[3], p->addr[4],
+         prof.id[0], prof.id[1], prof.id[2], prof.id[3], prof.id[4], prof.id[5], prof.id[6]);
+  }
+}
+
+static void print_profile(void) {
+  if (!prof.valid) { outf("no profile yet: run \"learn\" or paste a \"profile ...\" line\r\n"); return; }
+  outf("profile %02X%02X%02X%02X%02X %02X%02X%02X%02X%02X%02X%02X %s ",
+       prof.addr[0], prof.addr[1], prof.addr[2], prof.addr[3], prof.addr[4],
+       prof.id[0], prof.id[1], prof.id[2], prof.id[3], prof.id[4], prof.id[5], prof.id[6],
+       prof.scrambled ? "S" : "N");
+  print_ch_list(prof.ch_mask);
+  outf("\r\n");
+}
+
+static void learn_start_cmd(void) {
+  memset(&prof, 0, sizeof(prof));
+  memset(learn_hits, 0, sizeof(learn_hits));
+  os_mode = true; apply_mode();
+  pad_view = true; scanning = false;
+  learning = true; learn_sweeps = 0; cur_ch = 0;
+  learn_start = learn_hop = tusb_time_millis_api();
+  radio_retune();
+  outf("\r\n== learn ==\r\n"
+       "Hold any button on the remote (keep holding, a long press keeps it sending).\r\n"
+       "Scanning ch 0-%d, %d ms per channel, %d sweeps (~%d s)...\r\n",
+       MAX_CH, LEARN_DWELL_MS, LEARN_SWEEPS, (MAX_CH + 1) * LEARN_DWELL_MS * LEARN_SWEEPS / 1000);
+}
+
+static void learn_finish(void) {
+  learning = false;
+  int best = 8;
+  for (int c = 0; c <= MAX_CH; c++) if (learn_hits[c] > learn_hits[best]) best = c;
+  cur_ch = (uint8_t) best;
+  radio_retune();
+  outf("\r\n== learn done ==\r\n");
+  if (!prof.valid) {
+    outf("No remote packets seen. Check: remote close to the board (<1 m), button held\r\n"
+         "the whole time, battery OK. Then run \"learn\" again.\r\n");
+    return;
+  }
+  outf("channels seen (%d): ", ch_count(prof.ch_mask));
+  print_ch_list(prof.ch_mask);
+  outf("\r\nlistening on ch %d (most packets). Step 2: press buttons, each change prints a KEY line.\r\n", best);
+  outf("Step 3: try \"send ON\" / \"send UP long 2000\".  Step 4: \"export\" prints this profile:\r\n");
+  print_profile();
+}
+
+static void learn_task(void) {
+  if (!learning) return;
+  uint32_t now = tusb_time_millis_api();
+  if (now - learn_hop < LEARN_DWELL_MS) return;
+  learn_hop = now;
+  if (++cur_ch > MAX_CH) {
+    cur_ch = 0;
+    if (++learn_sweeps >= LEARN_SWEEPS) { learn_finish(); return; }
+    outf("  sweep %u/%u done\r\n", learn_sweeps, LEARN_SWEEPS);
+  }
+  radio_retune();
+}
+
+// parse "0-50,75-77,90" into a channel mask
+static bool parse_ch_list(const char *s, uint32_t *m) {
+  memset(m, 0, 16);
+  while (*s) {
+    char *end;
+    long a = strtol(s, &end, 10);
+    if (end == s || a < 0 || a > MAX_CH) return false;
+    long b = a;
+    s = end;
+    if (*s == '-') { b = strtol(s + 1, &end, 10); if (end == s + 1 || b < a || b > MAX_CH) return false; s = end; }
+    for (long c = a; c <= b; c++) ch_set(m, (int) c);
+    if (*s == ',') s++; else if (*s) return false;
+  }
+  return true;
+}
+
+static bool parse_hex(const char *s, uint8_t *out, int n) {
+  if ((int) strlen(s) != 2 * n) return false;
+  for (int i = 0; i < n; i++) {
+    char b[3] = { s[2 * i], s[2 * i + 1], 0 };
+    char *e; long v = strtol(b, &e, 16);
+    if (*e) return false;
+    out[i] = (uint8_t) v;
+  }
+  return true;
+}
+
+static int key_from_name(const char *s) {
+  static const struct { const char *n; uint8_t c; } t[] = {
+    { "ON", 0x00 }, { "OFF", 0x01 }, { "NIGHT", 0x05 }, { "UP", 0x06 },
+    { "LEFT", 0x07 }, { "DOWN", 0x08 }, { "RIGHT", 0x09 }, { "CENTER", 0x0D },
+  };
+  for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+    const char *a = s, *b = t[i].n;
+    while (*a && toupper((unsigned char) *a) == *b) { a++; b++; }
+    if (!*a && !*b) return t[i].c;
+  }
+  char *e; long v = strtol(s, &e, 16);           // raw hex code, e.g. "0D"
+  if (*s && !*e && v >= 0 && v <= 0x3F) return (int) v;
+  return -1;
+}
+
+// ---- transmit
+// On air: nRF preamble + 3-byte address 55 55 55 (alternating bits, acts as a long
+// preamble for the XN297 receiver), then in the payload: 55 55, the XN297 sync
+// word 71 0F 55, and the encoded XN297 packet. Payload bit order is MSB first,
+// the same as the receive path that was verified against the real remote.
+static uint8_t tx_buf[64];
+static uint8_t tx_len;
+
+static void tx_build(uint8_t code, uint8_t seq) {
+  uint8_t pl[10];
+  memcpy(pl, prof.id, 7);
+  pl[7] = code; pl[8] = seq;
+  uint8_t sum = 0;
+  for (int i = 0; i < 9; i++) sum = (uint8_t) (sum + pl[i]);
+  pl[9] = sum;
+  int n = 0;
+  tx_buf[n++] = 0x55; tx_buf[n++] = 0x55;
+  tx_buf[n++] = 0x71; tx_buf[n++] = 0x0F; tx_buf[n++] = 0x55;
+  n += xn297_encode(prof.addr, 5, pl, 10, prof.scrambled, tx_buf + n);
+  tx_len = (uint8_t) n;
+}
+
+static void tx_setup(void) {
+  radio_disable();
+  NRF_RADIO->MODE = RADIO_MODE_MODE_Nrf_1Mbit;
+  NRF_RADIO->TXPOWER = RADIO_TXPOWER_TXPOWER_Pos8dBm;
+  NRF_RADIO->PREFIX0 = 0x55;
+  NRF_RADIO->BASE0 = 0x55550000;
+  NRF_RADIO->PCNF1 = ((uint32_t) tx_len << RADIO_PCNF1_MAXLEN_Pos) |
+                     ((uint32_t) tx_len << RADIO_PCNF1_STATLEN_Pos) |
+                     (2 << RADIO_PCNF1_BALEN_Pos) |
+                     (RADIO_PCNF1_ENDIAN_Big << RADIO_PCNF1_ENDIAN_Pos);
+  NRF_RADIO->PACKETPTR = (uint32_t) tx_buf;
+}
+
+static void tx_once(uint8_t ch) {
+  NRF_RADIO->FREQUENCY = ch;
+  NRF_RADIO->EVENTS_DISABLED = 0;
+  NRF_RADIO->SHORTS = RADIO_SHORTS_READY_START_Msk | RADIO_SHORTS_END_DISABLE_Msk;
+  NRF_RADIO->TASKS_TXEN = 1;
+  while (!NRF_RADIO->EVENTS_DISABLED) {}
+  NRF_RADIO->EVENTS_DISABLED = 0;
+}
+
+static void tx_restore(void) {
+  NRF_RADIO->SHORTS = 0;
+  NRF_RADIO->PACKETPTR = (uint32_t) rx_buf;
+  radio_set_sync();            // PREFIX/BASE/PCNF1 for receiving
+  radio_start_rx();
+}
+
+// send one sequence number for `ms` milliseconds, cycling through the channels
+static uint32_t tx_frames;
+static void tx_seq_for(uint8_t code, uint8_t seq, uint32_t ms, const uint32_t *mask) {
+  tx_build(code, seq);
+  tx_setup();
+  uint32_t t0 = tusb_time_millis_api();
+  do {
+    for (int c = 0; c <= MAX_CH; c++) {
+      if (!ch_in(mask, c)) continue;
+      tx_once((uint8_t) c);
+      tx_frames++;
+    }
+    tud_task();
+  } while (tusb_time_millis_api() - t0 < ms);
+}
+
+#define TX_SEQ_MS 90        // the remote advances its sequence number about every 90 ms
+#define TX_LONG_PRE 10      // "long detected" (0x40) frames before switching to "hold" (0xC0)
+
+static void send_cmd(char *key, char *mode, char *dur) {
+  if (!prof.valid) { outf("no profile: run \"learn\" first (or paste a profile line)\r\n"); return; }
+  int k = key ? key_from_name(key) : -1;
+  if (k < 0) { outf("usage: send <ON|OFF|NIGHT|UP|DOWN|LEFT|RIGHT|CENTER|hex> [short|long [ms]]\r\n"); return; }
+  bool lng = mode && (mode[0] == 'l' || mode[0] == 'L');
+  uint32_t hold_ms = dur ? (uint32_t) atoi(dur) : 1500;
+  if (hold_ms > 10000) hold_ms = 10000;
+  uint32_t all[4] = { 0 };
+  const uint32_t *mask = prof.ch_mask;
+  if (ch_count(prof.ch_mask) == 0) { for (int c = 0; c <= 80; c++) ch_set(all, c); mask = all; }
+
+  uint8_t seq = (uint8_t) (last_seq + 1);
+  tx_frames = 0;
+  if (!lng) {
+    for (int i = 0; i < 2; i++) tx_seq_for((uint8_t) k, seq++, TX_SEQ_MS, mask);
+  } else {
+    uint32_t t0 = tusb_time_millis_api();
+    int n = 0;
+    while (tusb_time_millis_api() - t0 < hold_ms) {
+      uint8_t code = (uint8_t) (k | (n < TX_LONG_PRE ? 0x40 : 0xC0));
+      tx_seq_for(code, seq++, TX_SEQ_MS, mask);
+      n++;
+    }
+  }
+  last_seq = (uint8_t) (seq - 1);
+  tx_restore();
+  outf("sent %s %s: %lu frames on %d channels, seq up to %02X\r\n",
+       pad_key_name((uint8_t) k), lng ? "long" : "short", (unsigned long) tx_frames, ch_count(mask), last_seq);
+}
+
+static void profile_cmd(char *a1, char *a2, char *a3, char *a4) {
+  profile_t np = { 0 };
+  if (!a1 || !a2 || !parse_hex(a1, np.addr, 5) || !parse_hex(a2, np.id, 7)) {
+    outf("usage: profile <addr 10 hex> <id 14 hex> [S|N] [channels e.g. 0-50,75-77]\r\n");
+    return;
+  }
+  np.scrambled = true;
+  char *chs = a3;
+  if (a3 && (a3[0] == 'S' || a3[0] == 'N') && a3[1] == 0) { np.scrambled = a3[0] == 'S'; chs = a4; }
+  if (chs && strcmp(chs, "none") && !parse_ch_list(chs, np.ch_mask)) { outf("bad channel list\r\n"); return; }
+  np.valid = true;
+  prof = np;
+  print_profile();
 }
 
 // ---------------------------------------------------------------- packets
@@ -469,8 +748,14 @@ static void scan_task(void) {
 
 // ---------------------------------------------------------------- commands
 static void print_help(void) {
-  outf("\r\nXN297 sniffer (nRF52840). Commands:\r\n"
-       "  scan            hop ch 0-%d, alternating 1M/2M (default)\r\n"
+  outf("\r\n=== XN297 light-remote tool (nRF52840) ===\r\n"
+       "Step 1  learn            hold a remote button, finds address / id / channels\r\n"
+       "Step 2  press buttons    each change prints e.g. KEY C6  UP     hold\r\n"
+       "Step 3  send UP          replay: send <key> [short|long [ms]]\r\n"
+       "        keys: ON OFF NIGHT UP DOWN LEFT RIGHT CENTER (or hex code)\r\n"
+       "Step 4  export           prints a 'profile ...' line; paste it back to load\r\n"
+       "\r\nAdvanced / sniffer commands:\r\n"
+       "  scan            hop ch 0-%d (1M/2M alternating when os is off)\r\n"
        "  scan 1 | scan 2 hop at one bitrate only\r\n"
        "  ch <n>          stay on channel n (2400+n MHz)\r\n"
        "  rate 1 | rate 2 set bitrate 1M / 2M\r\n"
@@ -484,7 +769,7 @@ static void print_help(void) {
        "  rssi            energy scan: which channels are busy (protocol independent)\r\n"
        "  syncword XXXXXX custom 3-byte sync word, raw dump (no arg = back to 710F55)\r\n"
        "  os on|off       1M XN297 via 2M oversampling (default on; needed for PAN125)\r\n"
-       "  rawlen <32-255> bytes captured after the sync word (default 32)\r\n"
+       "  rawlen <32-255> bytes captured after the sync word\r\n"
        "  minrssi <dBm>   ignore frames weaker than this, e.g. minrssi -60\r\n"
        "  pad on|off      PAN125 pad view: one KEY line per key change (default on)\r\n"
        "  dedup on|off    print packets only when payload changes (default on)\r\n"
@@ -509,6 +794,7 @@ static void run_command(char *line) {
   for (char *c = cmd; *c; c++) *c = (char) tolower((unsigned char) *c);
   bool on = arg && (!strcmp(arg, "on") || !strcmp(arg, "1"));
   rssi_stop();
+  if (strcmp(cmd, "learn") && learning) { learning = false; outf("(learn stopped)\r\n"); }
 
   if (!strcmp(cmd, "help") || !strcmp(cmd, "?")) print_help();
   else if (!strcmp(cmd, "scan")) {
@@ -555,6 +841,13 @@ static void run_command(char *line) {
     outf("capture length %u bytes\r\n", raw_len);
   }
   else if (!strcmp(cmd, "minrssi")) { min_rssi = arg ? atoi(arg) : -127; print_status(); }
+  else if (!strcmp(cmd, "learn")) learn_start_cmd();
+  else if (!strcmp(cmd, "send")) send_cmd(arg, strtok(NULL, " \t"), strtok(NULL, " \t"));
+  else if (!strcmp(cmd, "export")) print_profile();
+  else if (!strcmp(cmd, "profile")) {
+    char *id = strtok(NULL, " \t"), *sc = strtok(NULL, " \t"), *chs = strtok(NULL, " \t");
+    profile_cmd(arg, id, sc, chs);
+  }
   else if (!strcmp(cmd, "pad")) { pad_view = on; outf("pad view %s\r\n", on ? "on" : "off"); }
   else if (!strcmp(cmd, "dedup")) { dedup = on; print_status(); }
   else if (!strcmp(cmd, "syncword")) {
@@ -592,7 +885,7 @@ static void run_command(char *line) {
 }
 
 static void cdc_task(void) {
-  static char line[64];
+  static char line[200];
   static uint8_t len;
   static bool was_connected;
   bool conn = tud_cdc_connected();
@@ -642,6 +935,7 @@ int main(void) {
     tud_task();
     radio_poll();
     scan_task();
+    learn_task();
     rssi_task();
     radio_poll();
     pad_task();
